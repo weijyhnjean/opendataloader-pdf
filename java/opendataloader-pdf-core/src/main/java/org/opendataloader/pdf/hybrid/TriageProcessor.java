@@ -97,6 +97,18 @@ public class TriageProcessor {
     /** Minimum image aspect ratio (width/height) for table/chart detection. */
     private static final double MIN_IMAGE_ASPECT_RATIO = 1.75;
 
+    /**
+     * Minimum image area ratio to treat a page as a full-page scan (85% of
+     * page area), independent of aspect ratio. {@link #MIN_IMAGE_ASPECT_RATIO}
+     * only fires for wide/landscape images because it targets embedded
+     * chart/table images on an otherwise-text page; a scanned page rendered
+     * as a single portrait image (the common case, e.g. A4 scans) covers
+     * nearly the whole page but has an aspect ratio well under 1.0, so it
+     * would never satisfy that gate. This threshold catches "the page is
+     * (almost) entirely one image" regardless of orientation.
+     */
+    private static final double MIN_FULLPAGE_IMAGE_RATIO = 0.85;
+
     /** High pattern count threshold (skip consecutive check). */
     private static final int HIGH_PATTERN_COUNT_THRESHOLD = 30;
 
@@ -467,6 +479,16 @@ public class TriageProcessor {
         }
 
         /**
+         * Checks if the page is essentially one full-page image (e.g. a
+         * scanned page), regardless of orientation/aspect ratio.
+         *
+         * @return true if the largest image covers nearly the whole page.
+         */
+        public boolean hasFullPageImage() {
+            return largeImageRatio >= MIN_FULLPAGE_IMAGE_RATIO;
+        }
+
+        /**
          * Gets the aspect ratio (width/height) of the largest image.
          *
          * @return The aspect ratio of the largest image.
@@ -619,6 +641,7 @@ public class TriageProcessor {
      * Signals are evaluated in priority order:
      * <ol>
      *   <li>CID font extraction failure (replacement char ratio >= 30%)</li>
+     *   <li>Full-page image (whole-page scan, any orientation)</li>
      *   <li>TableBorder presence (most reliable)</li>
      *   <li>Suspicious text patterns</li>
      *   <li>High LineChunk ratio</li>
@@ -658,6 +681,14 @@ public class TriageProcessor {
         double replacementRatio = StaticLayoutContainers.getReplacementCharRatio(pageNumber);
         if (replacementRatio >= 0.3) {
             return TriageResult.backend(pageNumber, 1.0, signals);
+        }
+
+        // Signal 0.5: Full-page image (whole-page scan, any orientation).
+        // Checked ahead of the other content-based signals since a page
+        // that's almost entirely one image has no reliable text/line
+        // content for those signals to key off of in the first place.
+        if (signals.hasFullPageImage()) {
+            return TriageResult.backend(pageNumber, 0.95, signals);
         }
 
         // Signal 1: TableBorder presence (highest priority, most reliable)

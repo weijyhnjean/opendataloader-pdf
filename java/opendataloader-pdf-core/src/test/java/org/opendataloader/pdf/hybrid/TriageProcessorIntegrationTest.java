@@ -209,6 +209,25 @@ public class TriageProcessorIntegrationTest {
     }
 
     @Test
+    public void testFullPageScanRoutesToBackend() throws IOException {
+        // A single-page PDF that is entirely one embedded (portrait) scanned
+        // image, with no extractable text layer. Regression test for the
+        // MIN_FULLPAGE_IMAGE_RATIO signal: before it existed, hasLargeImage()
+        // required aspect ratio >= 1.75 (landscape), which a portrait full-page
+        // scan never satisfies, so the page fell through to JAVA and produced
+        // an unOCR'd image placeholder instead of text.
+        File scanDoc = Paths.get("../../samples/pdf/chinese_scan.pdf").toFile();
+        if (!scanDoc.exists() || scanDoc.length() < MIN_PDF_SIZE) {
+            System.out.println("Skipping test: chinese_scan.pdf sample not available");
+            return;
+        }
+
+        TriageDecision decision = triageDocument(scanDoc);
+        Assertions.assertEquals(TriageDecision.BACKEND, decision,
+            "A full-page scanned image with no extractable text should route to BACKEND for OCR");
+    }
+
+    @Test
     public void testSingleDocumentTriage() throws IOException {
         if (!benchmarkPdfsAvailable) {
             return;
